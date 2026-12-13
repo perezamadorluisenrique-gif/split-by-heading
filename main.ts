@@ -3,6 +3,7 @@ import type { App, MarkdownFileInfo, MarkdownView, SettingDefinitionItem, TFile 
 
 import { buildChanges, findLinkLines, levelCounts, mergeBody, mergedSection, noteContent, noteNames, sectionAt, sectionsAtLevel } from './src/logic.ts';
 import type { Leave, Section } from './src/logic.ts';
+import { t as tr } from './src/i18n.ts';
 
 interface SplitSettings {
   /** Folder for the new notes; empty means the folder of the note being split. */
@@ -23,14 +24,14 @@ class LevelPicker extends FuzzySuggestModal<number> {
     private choose: (level: number) => void,
   ) {
     super(app);
-    this.setPlaceholder('Split at which heading level?');
+    this.setPlaceholder(tr('picker.placeholder'));
   }
   getItems(): number[] {
     return [...this.counts.keys()];
   }
   getItemText(level: number): string {
     const n = this.counts.get(level) ?? 0;
-    return `Heading ${level} (${n} ${n === 1 ? 'note' : 'notes'})`;
+    return tr(n === 1 ? 'picker.level.one' : 'picker.level.other', { level, count: n });
   }
   onChooseItem(level: number): void {
     this.choose(level);
@@ -46,19 +47,19 @@ export default class SplitByHeadingPlugin extends Plugin {
 
     this.addCommand({
       id: 'split-by-level',
-      name: 'Split note by headings (pick level)',
+      name: tr('command.splitByLevel'),
       icon: 'split',
       editorCallback: (editor, ctx) => this.pickLevel(editor, ctx),
     });
     this.addCommand({
       id: 'split-here',
-      name: 'Split note here (heading above)',
+      name: tr('command.splitHere'),
       icon: 'scissors',
       editorCallback: (editor, ctx) => {
         const text = editor.getValue();
         const section = sectionAt(text, editor.posToOffset(editor.getCursor()));
         if (!section) {
-          new Notice('Click under a heading first.');
+          new Notice(tr('notice.clickUnder'));
           return;
         }
         void this.split(editor, ctx, [section]);
@@ -66,7 +67,7 @@ export default class SplitByHeadingPlugin extends Plugin {
     });
     this.addCommand({
       id: 'merge-back',
-      name: 'Merge linked notes back into this note',
+      name: tr('command.mergeBack'),
       icon: 'merge',
       editorCallback: (editor, ctx) => void this.mergeBack(editor, ctx),
     });
@@ -75,7 +76,7 @@ export default class SplitByHeadingPlugin extends Plugin {
   private pickLevel(editor: Editor, ctx: MarkdownView | MarkdownFileInfo) {
     const counts = levelCounts(editor.getValue());
     if (counts.size === 0) {
-      new Notice('This note has no headings.');
+      new Notice(tr('notice.noHeadings'));
       return;
     }
     const run = (level: number) => void this.split(editor, ctx, sectionsAtLevel(editor.getValue(), level));
@@ -106,14 +107,14 @@ export default class SplitByHeadingPlugin extends Plugin {
       for (let i = 0; i < sections.length; i++) created.push(await vault.create(pathOf(names[i]), noteContent(sections[i])));
     } catch (e) {
       await this.discard(created);
-      new Notice(`Could not create the notes: ${e instanceof Error ? e.message : String(e)}`);
+      new Notice(tr('notice.createFailed', { error: e instanceof Error ? e.message : String(e) }));
       return;
     }
 
     // The note may have been edited while the files were being created: do not apply stale offsets.
     if (editor.getValue() !== original) {
       await this.discard(created);
-      new Notice('The note changed while splitting. Nothing was changed; try again.');
+      new Notice(tr('notice.changedSplit'));
       return;
     }
 
@@ -122,7 +123,7 @@ export default class SplitByHeadingPlugin extends Plugin {
     editor.transaction({
       changes: changes.map((c) => ({ from: editor.offsetToPos(c.from), to: editor.offsetToPos(c.to), text: c.insert })),
     });
-    new Notice(`Split into ${created.length} ${created.length === 1 ? 'note' : 'notes'}. Undo restores the source note only.`);
+    new Notice(tr(created.length === 1 ? 'notice.split.one' : 'notice.split.other', { count: created.length }));
   }
 
   /** Replaces each line that is only a link or embed of a note with that note under a heading, in one editor transaction. */
@@ -146,18 +147,18 @@ export default class SplitByHeadingPlugin extends Plugin {
       used.push(file);
     }
     if (changes.length === 0) {
-      new Notice('No lines with only a link to another note were found.');
+      new Notice(tr('notice.noLinkLines'));
       return;
     }
     if (editor.getValue() !== original) {
-      new Notice('The note changed while merging. Nothing was changed; try again.');
+      new Notice(tr('notice.changedMerge'));
       return;
     }
     editor.transaction({
       changes: changes.map((c) => ({ from: editor.offsetToPos(c.from), to: editor.offsetToPos(c.to), text: c.insert })),
     });
     if (this.settings.trashMerged) await this.discard([...new Set(used)]);
-    new Notice(`Merged ${changes.length} ${changes.length === 1 ? 'note' : 'notes'}.${this.settings.trashMerged ? '' : ' The merged notes were kept.'}`);
+    new Notice(tr(`notice.merged${this.settings.trashMerged ? '' : 'Kept'}.${changes.length === 1 ? 'one' : 'other'}` as 'notice.merged.one', { count: changes.length }));
   }
 
   private async discard(files: TFile[]) {
@@ -175,21 +176,12 @@ export default class SplitByHeadingPlugin extends Plugin {
   }
 }
 
-const TEXT = {
-  folder: {
-    name: 'Folder for the new notes',
-    desc: 'Leave empty to create them next to the note being split. The folder is created if it does not exist.',
-  },
-  leave: {
-    name: 'What the source note keeps',
-    desc: 'Where a section was, the source gets a link to the new note, an embed of it, or nothing.',
-  },
-};
-const TEXT_TRASH = {
-  name: 'Trash notes after merging them back',
-  desc: 'The command Merge linked notes back into this note can move the notes it merged to the trash. Off by default.',
-};
-const LEAVE_OPTIONS = { link: 'A link', embed: 'An embed', nothing: 'Nothing' };
+const text = () => ({
+  folder: { name: tr('settings.folder.name'), desc: tr('settings.folder.desc') },
+  leave: { name: tr('settings.leave.name'), desc: tr('settings.leave.desc') },
+  trash: { name: tr('settings.trash.name'), desc: tr('settings.trash.desc') },
+});
+const leaveOptions = () => ({ link: tr('settings.leave.link'), embed: tr('settings.leave.embed'), nothing: tr('settings.leave.nothing') });
 
 class SplitSettingTab extends PluginSettingTab {
   constructor(
@@ -202,9 +194,9 @@ class SplitSettingTab extends PluginSettingTab {
   /** Obsidian 1.13+ draws and searches the tab from these; older versions call `display()`. */
   getSettingDefinitions(): SettingDefinitionItem[] {
     return [
-      { ...TEXT.folder, control: { type: 'text', key: 'folder', defaultValue: DEFAULT_SETTINGS.folder, placeholder: 'Same folder as the note' } },
-      { ...TEXT.leave, control: { type: 'dropdown', key: 'leave', defaultValue: DEFAULT_SETTINGS.leave, options: LEAVE_OPTIONS } },
-      { ...TEXT_TRASH, control: { type: 'toggle', key: 'trashMerged', defaultValue: DEFAULT_SETTINGS.trashMerged } },
+      { ...text().folder, control: { type: 'text', key: 'folder', defaultValue: DEFAULT_SETTINGS.folder, placeholder: tr('settings.folder.placeholder') } },
+      { ...text().leave, control: { type: 'dropdown', key: 'leave', defaultValue: DEFAULT_SETTINGS.leave, options: leaveOptions() } },
+      { ...text().trash, control: { type: 'toggle', key: 'trashMerged', defaultValue: DEFAULT_SETTINGS.trashMerged } },
     ];
   }
 
@@ -221,26 +213,26 @@ class SplitSettingTab extends PluginSettingTab {
     const { containerEl } = this;
     containerEl.empty();
     new Setting(containerEl)
-      .setName(TEXT.folder.name)
-      .setDesc(TEXT.folder.desc)
+      .setName(text().folder.name)
+      .setDesc(text().folder.desc)
       .addText((t) =>
         t
-          .setPlaceholder('Same folder as the note')
+          .setPlaceholder(tr('settings.folder.placeholder'))
           .setValue(this.plugin.settings.folder)
           .onChange((v) => this.setControlValue('folder', v)),
       );
     new Setting(containerEl)
-      .setName(TEXT.leave.name)
-      .setDesc(TEXT.leave.desc)
+      .setName(text().leave.name)
+      .setDesc(text().leave.desc)
       .addDropdown((d) =>
         d
-          .addOptions(LEAVE_OPTIONS)
+          .addOptions(leaveOptions())
           .setValue(this.plugin.settings.leave)
           .onChange((v) => this.setControlValue('leave', v)),
       );
     new Setting(containerEl)
-      .setName(TEXT_TRASH.name)
-      .setDesc(TEXT_TRASH.desc)
+      .setName(text().trash.name)
+      .setDesc(text().trash.desc)
       .addToggle((t) => t.setValue(this.plugin.settings.trashMerged).onChange((v) => this.setControlValue('trashMerged', v)));
   }
 }

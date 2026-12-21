@@ -4,6 +4,7 @@ import type { App, MarkdownFileInfo, MarkdownView, SettingDefinitionItem, TFile 
 import { buildChanges, findLinkLines, levelCounts, mergeBody, mergedSection, noteContent, noteNames, sectionAt, sectionsAtLevel } from './src/logic.ts';
 import type { Leave, Section } from './src/logic.ts';
 import { t as tr } from './src/i18n.ts';
+import { moreDefinitions, renderMore } from './src/more-link.ts';
 
 interface SplitSettings {
   /** Folder for the new notes; empty means the folder of the note being split. */
@@ -197,6 +198,7 @@ class SplitSettingTab extends PluginSettingTab {
       { ...text().folder, control: { type: 'text', key: 'folder', defaultValue: DEFAULT_SETTINGS.folder, placeholder: tr('settings.folder.placeholder') } },
       { ...text().leave, control: { type: 'dropdown', key: 'leave', defaultValue: DEFAULT_SETTINGS.leave, options: leaveOptions() } },
       { ...text().trash, control: { type: 'toggle', key: 'trashMerged', defaultValue: DEFAULT_SETTINGS.trashMerged } },
+      ...(moreDefinitions() as SettingDefinitionItem[]),
     ];
   }
 
@@ -234,5 +236,6 @@ class SplitSettingTab extends PluginSettingTab {
       .setName(text().trash.name)
       .setDesc(text().trash.desc)
       .addToggle((t) => t.setValue(this.plugin.settings.trashMerged).onChange((v) => this.setControlValue('trashMerged', v)));
+    renderMore(this.containerEl, (el) => new Setting(el));
   }
 }
